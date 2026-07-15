@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>my-world — 아케이드 레이싱</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="app"></canvas>
+    <div id="menu" class="menu-overlay">
+      <div class="menu-panel">
+        <h1>my-world</h1>
+        <p>트랙을 선택하세요</p>
+        <div id="menu-tracks"></div>
+      </div>
+    </div>
+    <div id="difficulty-menu" class="menu-overlay hidden">
+      <div class="menu-panel">
+        <h1>난이도 선택</h1>
+        <p>AI 상대 4대와 함께 레이스를 시작합니다</p>
+        <div id="menu-difficulties"></div>
+      </div>
+    </div>
+    <div id="hud" class="hidden">
+      <div id="hud-top-left">
+        <div id="rank">1 / 5</div>
+        <div id="lap">LAP 1 / 5</div>
+        <div id="laptime">00:00.00</div>
+        <div id="besttime">BEST --:--.--</div>
+      </div>
+      <div id="hud-top-right">
+        <canvas id="minimap" width="160" height="160"></canvas>
+      </div>
+      <div id="hud-bottom-right">
+        <div id="speed"><span id="speed-value">0</span><span id="speed-unit">km/h</span></div>
+      </div>
+      <div id="countdown"></div>
+      <div id="results" class="hidden">
+        <div id="results-panel">
+          <h1>레이스 종료</h1>
+          <div id="results-list"></div>
+          <div id="results-actions">
+            <button id="results-restart">다시 도전</button>
+            <button id="results-menu">트랙 선택</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
