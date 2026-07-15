@@ -1,5 +1,13 @@
 import * as THREE from 'three';
-import { createAIState, stepAI, type AIState, type Difficulty } from './AI';
+import {
+  applyOffRoadSpeedCap,
+  createAIPersonality,
+  createAIState,
+  stepAI,
+  type AIPersonality,
+  type AIState,
+  type Difficulty,
+} from './AI';
 import { Car, MAX_SPEED_KMH } from './Car';
 import { CameraRig } from './CameraRig';
 import { formatTime, HUD } from './HUD';
@@ -106,7 +114,7 @@ interface Participant {
   color: string;
   progress: RaceProgress;
   playerHint?: number;
-  ai?: { difficulty: Difficulty; state: AIState };
+  ai?: { difficulty: Difficulty; state: AIState; personality: AIPersonality };
 }
 
 function compareParticipants(a: Participant, b: Participant): number {
@@ -179,7 +187,7 @@ function startRace(definition: TrackDefinition, difficulty: Difficulty): void {
       isPlayer: false,
       color: `#${colorHex.toString(16).padStart(6, '0')}`,
       progress: createRaceProgress(),
-      ai: { difficulty, state: createAIState(0) },
+      ai: { difficulty, state: createAIState(0), personality: createAIPersonality() },
     });
   }
 
@@ -299,8 +307,7 @@ function animate(): void {
     const playerHint = player.playerHint ?? 0;
     const hit = s.track.queryAndResolve(player.car.group.position, player.car.halfWidth, playerHint);
     if (hit.collided) {
-      player.car.group.position.copy(hit.position);
-      player.car.speed *= 0.55;
+      applyOffRoadSpeedCap(player.car, dt);
       if (!s.playerWasColliding) sound?.playCollision();
       s.playerWasColliding = true;
     } else {
@@ -335,7 +342,7 @@ function animate(): void {
     for (let i = 1; i < s.participants.length; i++) {
       const p = s.participants[i];
       if (!p.ai || !s.controlsEnabled || p.progress.finished) continue;
-      const aiHit = stepAI(p.car, s.track, p.ai.state, p.ai.difficulty, dt);
+      const aiHit = stepAI(p.car, s.track, p.ai.state, p.ai.difficulty, p.ai.personality, dt);
       const aiCompleted = advanceLapProgress(p.progress, aiHit.progress, TOTAL_LAPS);
       if (aiCompleted && p.progress.finished) {
         p.progress.finishOrder = s.finishCounter++;

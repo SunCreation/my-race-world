@@ -115,6 +115,11 @@ export class Car {
     return Math.abs(this.speed) * 3.6;
   }
 
+  /** This car's current top speed in m/s (forward), accounting for maxSpeedFactor. */
+  get maxSpeedMps(): number {
+    return MAX_SPEED * this.maxSpeedFactor;
+  }
+
   private buildMesh(color: number): void {
     const bodyMat = new THREE.MeshStandardMaterial({ color, metalness: 0.3, roughness: 0.5 });
     const darkMat = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.7 });

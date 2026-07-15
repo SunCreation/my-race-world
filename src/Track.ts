@@ -3,8 +3,10 @@ import { createAsphaltTexture, createGrassTexture } from './Textures';
 import type { TrackDefinition } from './TrackDefinitions';
 
 export interface TrackHit {
+  /** True once the car has drifted past the road edge (onto the shoulder/grass). */
   collided: boolean;
-  position: THREE.Vector3;
+  /** Meters beyond the road edge; 0 while on the road. Grows the further off-road the car is. */
+  overshoot: number;
   groundY: number;
   normal: THREE.Vector3;
   progress: number; // 0..1 around the loop
@@ -14,6 +16,9 @@ export interface TrackHit {
 const DEFAULT_ROAD_HALF_WIDTH = 8;
 const TILE_LENGTH = 4; // must match the world-space length one texture tile represents
 const GROUND_MARGIN_BELOW = 4;
+const TERRAIN_FALLOFF_RADIUS = 45;
+const GROUND_SIZE = 500;
+const GROUND_SEGMENTS = 100;
 
 export class Track {
   readonly group = new THREE.Group();
@@ -24,6 +29,8 @@ export class Track {
 
   private readonly cumulative: number[] = [];
   private readonly totalLength: number;
+  private readonly terrainSamplePoints: THREE.Vector3[];
+  private readonly terrainBaseline: number;
 
   constructor(definition: TrackDefinition) {
     this.roadHalfWidth = definition.roadHalfWidth ?? DEFAULT_ROAD_HALF_WIDTH;
@@ -44,9 +51,33 @@ export class Track {
     const dir = this.points[1].clone().sub(this.points[0]).normalize();
     this.startYaw = Math.atan2(dir.x, dir.z);
 
+    // Thinned-out subset used for the nearest-point terrain height lookup — full
+    // resolution isn't needed since the result is only used for a smooth blend.
+    this.terrainSamplePoints = this.points.filter((_, i) => i % 3 === 0);
+    this.terrainBaseline = Math.min(...this.points.map((p) => p.y)) - GROUND_MARGIN_BELOW;
+
     this.buildGround();
     this.buildRoad();
     this.buildScenery();
+  }
+
+  /** Blends from the nearest track point's height near the road down to a flat baseline further away. */
+  private terrainHeightAt(x: number, z: number): number {
+    let bestDist2 = Infinity;
+    let bestY = 0;
+    for (const p of this.terrainSamplePoints) {
+      const dx = x - p.x;
+      const dz = z - p.z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < bestDist2) {
+        bestDist2 = d2;
+        bestY = p.y;
+      }
+    }
+    const dist = Math.sqrt(bestDist2);
+    const t = THREE.MathUtils.clamp(1 - dist / TERRAIN_FALLOFF_RADIUS, 0, 1);
+    const smooth = t * t * (3 - 2 * t);
+    return THREE.MathUtils.lerp(this.terrainBaseline, bestY, smooth);
   }
 
   get length(): number {
@@ -74,14 +105,22 @@ export class Track {
   }
 
   private buildGround(): void {
-    const minY = Math.min(...this.points.map((p) => p.y));
-    const geo = new THREE.PlaneGeometry(1000, 1000);
+    const geo = new THREE.PlaneGeometry(GROUND_SIZE, GROUND_SIZE, GROUND_SEGMENTS, GROUND_SEGMENTS);
+    geo.rotateX(-Math.PI / 2);
+
+    const posAttr = geo.attributes.position;
+    for (let i = 0; i < posAttr.count; i++) {
+      const x = posAttr.getX(i);
+      const z = posAttr.getZ(i);
+      posAttr.setY(i, this.terrainHeightAt(x, z));
+    }
+    posAttr.needsUpdate = true;
+    geo.computeVertexNormals();
+
     const texture = createGrassTexture();
-    texture.repeat.set(50, 50);
+    texture.repeat.set(GROUND_SIZE / 10, GROUND_SIZE / 10);
     const mat = new THREE.MeshStandardMaterial({ map: texture, roughness: 1 });
     const mesh = new THREE.Mesh(geo, mat);
-    mesh.rotation.x = -Math.PI / 2;
-    mesh.position.y = minY - GROUND_MARGIN_BELOW;
     mesh.receiveShadow = true;
     this.group.add(mesh);
   }
@@ -150,15 +189,16 @@ export class Track {
       const side = i % 16 === 0 ? 1 : -1;
       const offset = this.roadHalfWidth + 6 + Math.random() * 6;
       const pos = p.clone().addScaledVector(right, side * offset);
+      const groundY = this.terrainHeightAt(pos.x, pos.z);
 
       const trunk = new THREE.Mesh(treeGeoTrunk, trunkMat);
       trunk.position.copy(pos);
-      trunk.position.y = 0.7;
+      trunk.position.y = groundY + 0.7;
       trunk.castShadow = true;
 
       const leaves = new THREE.Mesh(treeGeoLeaves, leavesMat);
       leaves.position.copy(pos);
-      leaves.position.y = 2.2;
+      leaves.position.y = groundY + 2.2;
       leaves.castShadow = true;
 
       this.group.add(trunk, leaves);
@@ -201,16 +241,9 @@ export class Track {
 
     const effectiveHalfWidth = this.roadHalfWidth - carHalfWidth;
     const right = new THREE.Vector3().crossVectors(best.tangent, new THREE.Vector3(0, 1, 0)).normalize();
+    const overshoot = Math.max(0, Math.abs(best.lateral) - effectiveHalfWidth);
 
-    if (Math.abs(best.lateral) > effectiveHalfWidth) {
-      const clampedLateral = THREE.MathUtils.clamp(best.lateral, -effectiveHalfWidth, effectiveHalfWidth);
-      const corrected = best.point.clone().addScaledVector(right, clampedLateral);
-      corrected.y = position.y;
-      const normal = right.clone().multiplyScalar(Math.sign(best.lateral));
-      return { collided: true, position: corrected, groundY, normal, progress, index: best.index };
-    }
-
-    return { collided: false, position, groundY, normal: right, progress, index: best.index };
+    return { collided: overshoot > 0, overshoot, groundY, normal: right, progress, index: best.index };
   }
 }
 
